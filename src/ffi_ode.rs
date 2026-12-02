@@ -210,6 +210,44 @@ pub(crate) fn compress_xof(
     out
 }
 
+/// Compress one 64-byte block into `cv` in place using the first 32 bytes of
+/// the Lean-4 and `ode-verify2` verified `compress_xof` machine code
+/// (`2v2aqim2fioddfbyx53eutgpnbk3463zm4i5nzzjxj3tqlmgv32a`, `stack 0`,
+/// `trace depends on nothing`).
+#[inline]
+pub(crate) fn compress_in_place(
+    cv: &mut CVWords,
+    block: &[u8; crate::BLOCK_LEN],
+    block_len: u8,
+    counter: u64,
+    flags: u8,
+) {
+    let out = compress_xof(cv, block, block_len, counter, flags);
+    for (dst, chunk) in cv.iter_mut().zip(out[..OUT_LEN].chunks_exact(4)) {
+        *dst = u32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]);
+    }
+}
+
+/// Compress `count` consecutive 64-byte blocks of one chunk into `cv` in place
+/// via the verified `compress_in_place` kernel (`flags | flags_start` on the
+/// first block, `flags` on the remaining blocks).
+#[inline]
+pub(crate) fn compress_blocks(
+    cv: &mut CVWords,
+    blocks: &[u8],
+    count: usize,
+    counter: u64,
+    flags: u8,
+    flags_start: u8,
+) {
+    let mut block_flags = flags | flags_start;
+    for block in blocks[..count * crate::BLOCK_LEN].chunks_exact(crate::BLOCK_LEN) {
+        let arr: &[u8; crate::BLOCK_LEN] = block.try_into().unwrap();
+        compress_in_place(cv, arr, crate::BLOCK_LEN as u8, counter, block_flags);
+        block_flags = flags;
+    }
+}
+
 /// Constant-time 32-byte digest comparison backed by the Lean-4 and
 /// `ode-verify2` verified `ct_bytes_eq` machine code
 /// (`rpxfmeixumkaoep4wemhcysirkt7uciujxzihzc4m6obijc7bvmq`, `stack 0`,
@@ -360,5 +398,46 @@ mod test {
                 assert_ne!(base, flipped);
             }
         }
+    }
+
+    #[test]
+    fn ode_verified_incremental_blocks_match_official_blake3() {
+        crate::initialize();
+        let mut msg = vec![0u8; 4096 + 173];
+        for (i, b) in msg.iter_mut().enumerate() {
+            *b = ((i * 53 + 19) % 251) as u8;
+        }
+        let key = [0xC3u8; 32];
+        let ctx = "ode-verified incremental blocks test 2026-12-02";
+        // Fine-grained piece sizes exercising single-block `compress_in_place`,
+        // multi-block `compress_blocks`, partial-chunk buffers, and `Output::root_hash`.
+        let steps: &[usize] = &[1, 3, 7, 17, 63, 64, 65, 127, 128, 255, 513, 1023, 1024, 1025];
+        for &step in steps {
+            for mode in [Mode::Plain, Mode::Keyed(&key), Mode::DeriveKey(ctx)] {
+                let mut h = convenience::Hasher::new(mode, None);
+                let mut ref_h = match mode {
+                    Mode::Plain => blake3::Hasher::new(),
+                    Mode::Keyed(k) => blake3::Hasher::new_keyed(k),
+                    Mode::DeriveKey(c) => blake3::Hasher::new_derive_key(c),
+                    _ => unreachable!(),
+                };
+                for chunk in msg.chunks(step) {
+                    h.update(chunk);
+                    ref_h.update(chunk);
+                }
+                assert_eq!(h.finalize().as_bytes(), ref_h.finalize().as_bytes(), "step={step}");
+            }
+        }
+        // Direct check of `compress_in_place` and `compress_blocks` against `Platform`
+        let plat = crate::platform::Platform::detect();
+        let mut cv_ode = *crate::IV;
+        let mut cv_ref = *crate::IV;
+        let blk: [u8; 64] = msg[..64].try_into().unwrap();
+        super::compress_in_place(&mut cv_ode, &blk, 64, 7, crate::CHUNK_START);
+        plat.compress_in_place(&mut cv_ref, &blk, 64, 7, crate::CHUNK_START);
+        assert_eq!(cv_ode, cv_ref, "compress_in_place mismatch");
+        super::compress_blocks(&mut cv_ode, &msg[64..64 + 6 * 64], 6, 7, 0, crate::CHUNK_START);
+        plat.compress_blocks(&mut cv_ref, &msg[64..64 + 6 * 64], 6, 7, 0, crate::CHUNK_START);
+        assert_eq!(cv_ode, cv_ref, "compress_blocks mismatch");
     }
 }

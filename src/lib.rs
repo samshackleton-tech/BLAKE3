@@ -870,11 +870,23 @@ type ChunkState = hasher::ChunkState<Platform>;
 impl hasher::Blocks for Platform {
     #[inline(always)]
     fn compress_in_place(&self, cv: &mut CVWords, block: &[u8; BLOCK_LEN], block_len: u8, counter: u64, flags: u8) {
+        #[cfg(feature = "ode-verified")]
+        {
+            ffi_ode::compress_in_place(cv, block, block_len, counter, flags);
+            return;
+        }
+        #[cfg(not(feature = "ode-verified"))]
         Platform::compress_in_place(self, cv, block, block_len, counter, flags)
     }
 
     #[inline(always)]
     fn compress_blocks(&self, cv: &mut CVWords, blocks: &[u8], count: usize, counter: u64, flags: u8, flags_start: u8) {
+        #[cfg(feature = "ode-verified")]
+        {
+            ffi_ode::compress_blocks(cv, blocks, count, counter, flags, flags_start);
+            return;
+        }
+        #[cfg(not(feature = "ode-verified"))]
         Platform::compress_blocks(self, cv, blocks, count, counter, flags, flags_start)
     }
 }
