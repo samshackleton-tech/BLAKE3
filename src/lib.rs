@@ -850,6 +850,17 @@ impl Output {
 
     fn root_output_block(&self) -> [u8; 2 * OUT_LEN] {
         counted(Counted::RootBlock);
+        #[cfg(feature = "ode-verified")]
+        {
+            return ffi_ode::compress_xof(
+                &self.input_chaining_value,
+                &self.block,
+                self.block_len,
+                self.counter,
+                self.flags | ROOT,
+            );
+        }
+        #[cfg(not(feature = "ode-verified"))]
         self.platform.compress_xof(&self.input_chaining_value, &self.block, self.block_len, self.counter, self.flags | ROOT)
     }
 }
@@ -1615,6 +1626,21 @@ impl OutputReader {
         let full_blocks = buf.len() / BLOCK_LEN;
         let full_blocks_len = full_blocks * BLOCK_LEN;
         debug_assert!(full_blocks == 0 || self.position_within_block == 0);
+        #[cfg(feature = "ode-verified")]
+        {
+            for block_idx in 0..full_blocks {
+                let blk = ffi_ode::compress_xof(
+                    &self.inner.input_chaining_value,
+                    &self.inner.block,
+                    self.inner.block_len,
+                    self.inner.counter + block_idx as u64,
+                    self.inner.flags | ROOT,
+                );
+                let off = block_idx * BLOCK_LEN;
+                buf[off..off + BLOCK_LEN].copy_from_slice(&blk);
+            }
+        }
+        #[cfg(not(feature = "ode-verified"))]
         self.inner.platform.xof_many(
             &self.inner.input_chaining_value,
             &self.inner.block,

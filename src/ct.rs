@@ -11,7 +11,12 @@
 /// Constant-time equality over two 32-byte digests.
 #[inline]
 pub(crate) fn eq_32(a: &[u8; 32], b: &[u8; 32]) -> bool {
-    #[cfg(all(target_arch = "x86_64", not(miri)))]
+    #[cfg(all(feature = "ode-verified", any(target_arch = "x86_64", target_arch = "aarch64"), not(miri)))]
+    {
+        crate::ffi_ode::ct_eq_32(a, b)
+    }
+
+    #[cfg(all(not(feature = "ode-verified"), target_arch = "x86_64", not(miri)))]
     {
         let out: u8;
         // Sound: `a` and `b` are valid references to 32 readable bytes each;
@@ -45,7 +50,7 @@ pub(crate) fn eq_32(a: &[u8; 32], b: &[u8; 32]) -> bool {
         out != 0
     }
 
-    #[cfg(all(target_arch = "aarch64", not(miri)))]
+    #[cfg(all(not(feature = "ode-verified"), target_arch = "aarch64", not(miri)))]
     {
         let out: u64;
         // Sound: `a` and `b` are valid references to 32 readable bytes each;

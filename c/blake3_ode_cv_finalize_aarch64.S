@@ -1,4 +1,4 @@
-// Lean-4-verified BLAKE3 CvStack finalization (aarch64, 5 functions, contract avm3xn6iebmbbyfw5zhoxrykide7d4fsfr64ghjslzl4bypdoyia)
+// Lean-4 + verify2 verified BLAKE3 CvStack finalization (aarch64, 5 fns, contract 2fvrynj4gxf4usc5ev6cfcaivy4veo6lchlhbweizp7vnuqsjrga)
 .text
 .p2align 6
   .word 0xd2800403

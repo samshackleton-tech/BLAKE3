@@ -1,5 +1,5 @@
 === ode-helpers ===
-order: h0 h1 h2 h3 ode_avm3xn6iebmbbyfw5zhoxrykide7d4fsfr64ghjslzl4bypdoyia
+order: h0 h1 h2 h3 ode_2fvrynj4gxf4usc5ev6cfcaivy4veo6lchlhbweizp7vnuqsjrga
 layout m2__parent104 104 {
     r0: cv at 0,
     r1: 32 bytes at 32,
@@ -8,30 +8,30 @@ layout m2__parent104 104 {
 }
 
 contract h2(h: cv, m: block, length: word, t: counter, flags: low word) {
-    requires no_overlap(h, m)
+    requires disjoint(h, m, 1)
     ensures h = f2(h, m, t, length, flags)
     trace depends on nothing
     stack 0
 }
 
 contract h0(dst: 32 bytes, src: m bytes, m: number) {
-    requires no_overlap(dst, src)
-    requires m <= 32
+    requires disjoint(dst, src, 1)
+requires m <= 32
     ensures dst = f6(src)
     trace depends on m
     stack 0
 }
 
 contract h3(out: cv, nd: m2__parent104, extra: byte) {
-    requires no_overlap(out, nd)
+    requires disjoint(out, nd, 1)
     ensures out = f1(nd, extra)
     trace depends on nothing
     stack 0
 }
 
 contract h1(nd: m2__parent104, left: m bytes, m: number, right: cv, key: cv, flags: byte) {
-    requires no_overlap(nd, left, right, key)
-    requires m <= 32
+    requires disjoint(nd, left, right, key, 1)
+requires m <= 32
     ensures nd = f5(key, flags, left, right)
     trace depends on m
     stack 64
@@ -50,7 +50,6 @@ t live
 t dead
 r 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1
 r -1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 -1
-r 32 0 0 -1
 s 0 1 1 1 1
 q
 t live
@@ -109,13 +108,12 @@ s 2 1 0 1 4294967296
 s 3 1 1 1 1
 q
 for h3
-for ode_avm3xn6iebmbbyfw5zhoxrykide7d4fsfr64ghjslzl4bypdoyia
+for ode_2fvrynj4gxf4usc5ev6cfcaivy4veo6lchlhbweizp7vnuqsjrga
 t live
 t live
 t dead
 r -1 0 0 0 1
 r 0 0 0 0 -1
-r 0 0 0 1 -32
 s 0 1 1 1 1
 q
 k -32 0 0 1

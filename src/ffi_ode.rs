@@ -1,9 +1,16 @@
-//! FFI bridge to the Lean-4-verified single-threaded BLAKE3 machine code
-//! produced by Ode (`samshackleton-tech/ode`):
-//! - x86-64: `blake3_servil_ode_hashr` (14/14 functions, 3,761 instructions,
-//!   AVX-512 32-way when `plat == 5`, SSE4.1 otherwise).
-//! - AArch64: `blake3_servil_ode_hashr_arm64` (6/6 functions, 368 instructions,
-//!   NEON + scalar).
+//! FFI bridge to the Lean-4 and `ode-verify2` verified single-threaded BLAKE3
+//! machine code produced by Ode (`samshackleton-tech/ode`):
+//! - One-shot hashing: `blake3_servil_ode_hashr` (x86-64, 19 functions,
+//!   AVX-512 16/32-way + SSE4.1) and `blake3_servil_ode_hashr_arm64` (AArch64,
+//!   8 functions, NEON + 4-KiB wide4 + tail-jump fast path).
+//! - Incremental `CvStack` finalization: `blake3_servil_ode_cv_finalize_{x86_64,aarch64}`
+//!   (5 functions, contract `2fvrynj4gxf4usc5ev6cfcaivy4veo6lchlhbweizp7vnuqsjrga`).
+//! - XOF root output block: `blake3_servil_ode_compress_xof_{x86_64,aarch64}`
+//!   (1 function, `stack 0`, `trace depends on nothing`, contract
+//!   `2v2aqim2fioddfbyx53eutgpnbk3463zm4i5nzzjxj3tqlmgv32a`).
+//! - Constant-time 32-byte digest comparison: `blake3_servil_ode_ct_bytes_eq_{x86_64,aarch64}`
+//!   (1 function, `stack 0`, `trace depends on n`, contract
+//!   `rpxfmeixumkaoep4wemhcysirkt7uciujxzihzc4m6obijc7bvmq`).
 
 use crate::{CVWords, Hash, OUT_LEN, platform::Platform};
 
@@ -25,6 +32,15 @@ unsafe extern "C" {
         kf: *const OdeKeyed,
         budget: u64,
     );
+    fn blake3_servil_ode_compress_xof_x86_64(
+        out: *mut u8,
+        cv: *const u32,
+        block: *const u8,
+        block_len: u64,
+        counter: u64,
+        flags: u64,
+    );
+    fn blake3_servil_ode_ct_bytes_eq_x86_64(a: *const u8, b: *const u8, n: u64) -> u64;
 }
 
 #[cfg(target_arch = "aarch64")]
@@ -44,6 +60,15 @@ unsafe extern "C" {
         kf: *const OdeKeyed,
         budget: u64,
     );
+    fn blake3_servil_ode_compress_xof_aarch64(
+        out: *mut u8,
+        cv: *const u32,
+        block: *const u8,
+        block_len: u64,
+        counter: u64,
+        flags: u64,
+    );
+    fn blake3_servil_ode_ct_bytes_eq_aarch64(a: *const u8, b: *const u8, n: u64) -> u64;
 }
 
 /// Layout matching `b3.keyed` (40 bytes): 8 little-endian key words at offset 0
@@ -95,8 +120,9 @@ pub(crate) fn hash(input: &[u8], key: &CVWords, flags: u8, platform: Platform) -
 }
 
 /// Fold a non-empty `CvStack` (`1 <= stack_cvs.len() <= 54`) together with
-/// `cur_cv` into the final root [`Hash`] using the Lean-4-verified Ode
-/// `cv_finalize` machine code (`avm3xn6iebmbbyfw5zhoxrykide7d4fsfr64ghjslzl4bypdoyia`).
+/// `cur_cv` into the final root [`Hash`] using the Lean-4 and `ode-verify2`
+/// verified `cv_finalize` machine code
+/// (`2fvrynj4gxf4usc5ev6cfcaivy4veo6lchlhbweizp7vnuqsjrga`).
 #[inline]
 pub(crate) fn finalize_cv_stack(
     stack_cvs: &[[u8; OUT_LEN]],
@@ -137,6 +163,68 @@ pub(crate) fn finalize_cv_stack(
     }
 
     Hash(cur_cv)
+}
+
+/// Produce one 64-byte BLAKE3 XOF root output block using the Lean-4 and
+/// `ode-verify2` verified machine code
+/// (`2v2aqim2fioddfbyx53eutgpnbk3463zm4i5nzzjxj3tqlmgv32a`, `stack 0`,
+/// `trace depends on nothing`).
+#[inline]
+pub(crate) fn compress_xof(
+    cv: &CVWords,
+    block: &[u8; crate::BLOCK_LEN],
+    block_len: u8,
+    counter: u64,
+    flags: u8,
+) -> [u8; 2 * OUT_LEN] {
+    let mut out = [0u8; 2 * OUT_LEN];
+
+    #[cfg(target_arch = "x86_64")]
+    // Sound: `out` is a fresh 64-byte stack array disjoint from `cv` (32 bytes)
+    // and `block` (64 bytes); the verified contract holds for all scalar inputs.
+    unsafe {
+        blake3_servil_ode_compress_xof_x86_64(
+            out.as_mut_ptr(),
+            cv.as_ptr(),
+            block.as_ptr(),
+            block_len as u64,
+            counter,
+            flags as u64,
+        );
+    }
+
+    #[cfg(target_arch = "aarch64")]
+    // Sound: `out` is a fresh 64-byte stack array disjoint from `cv` (32 bytes)
+    // and `block` (64 bytes); the verified contract holds for all scalar inputs.
+    unsafe {
+        blake3_servil_ode_compress_xof_aarch64(
+            out.as_mut_ptr(),
+            cv.as_ptr(),
+            block.as_ptr(),
+            block_len as u64,
+            counter,
+            flags as u64,
+        );
+    }
+
+    out
+}
+
+/// Constant-time 32-byte digest comparison backed by the Lean-4 and
+/// `ode-verify2` verified `ct_bytes_eq` machine code
+/// (`rpxfmeixumkaoep4wemhcysirkt7uciujxzihzc4m6obijc7bvmq`, `stack 0`,
+/// `trace depends on n` only).
+#[inline]
+pub(crate) fn ct_eq_32(a: &[u8; 32], b: &[u8; 32]) -> bool {
+    #[cfg(target_arch = "x86_64")]
+    // Sound: `a` and `b` each point to 32 readable bytes.
+    let res = unsafe { blake3_servil_ode_ct_bytes_eq_x86_64(a.as_ptr(), b.as_ptr(), 32) };
+
+    #[cfg(target_arch = "aarch64")]
+    // Sound: `a` and `b` each point to 32 readable bytes.
+    let res = unsafe { blake3_servil_ode_ct_bytes_eq_aarch64(a.as_ptr(), b.as_ptr(), 32) };
+
+    res == 1
 }
 
 #[cfg(all(test, feature = "std"))]
@@ -214,6 +302,62 @@ mod test {
                     off += sz;
                     assert_eq!(h.finalize().as_bytes(), ref_h.finalize().as_bytes(), "sched={sched:?} off={off}");
                 }
+            }
+        }
+    }
+
+    #[test]
+    fn ode_verified_xof_and_ct_eq_match_official_blake3() {
+        crate::initialize();
+        let key = [0x5Au8; 32];
+        let ctx = "ode-verified XOF and ct_eq test 2026-12-02";
+        let mut msg = vec![0u8; 4099];
+        for (i, b) in msg.iter_mut().enumerate() {
+            *b = ((i * 29 + 7) % 251) as u8;
+        }
+        for &len in &[0usize, 1, 63, 64, 65, 1024, 2048, 4099] {
+            for mode in [Mode::Plain, Mode::Keyed(&key), Mode::DeriveKey(ctx)] {
+                let mut h = convenience::Hasher::new(mode, None);
+                h.update(&msg[..len]);
+                let mut r = h.finalize_xof();
+
+                let mut ref_h = match mode {
+                    Mode::Plain => blake3::Hasher::new(),
+                    Mode::Keyed(k) => blake3::Hasher::new_keyed(k),
+                    Mode::DeriveKey(c) => blake3::Hasher::new_derive_key(c),
+                    _ => unreachable!(),
+                };
+                ref_h.update(&msg[..len]);
+                let mut ref_r = ref_h.finalize_xof();
+
+                let mut got = [0u8; 317];
+                let mut want = [0u8; 317];
+                r.fill(&mut got);
+                ref_r.fill(&mut want);
+                assert_eq!(got, want, "xof fill len={len}");
+
+                for &pos in &[0u64, 63, 64, 127, 128, 1024, 65536] {
+                    r.set_position(pos);
+                    ref_r.set_position(pos);
+                    let mut g2 = [0u8; 97];
+                    let mut w2 = [0u8; 97];
+                    r.fill(&mut g2);
+                    ref_r.fill(&mut w2);
+                    assert_eq!(g2, w2, "xof seek len={len} pos={pos}");
+                }
+            }
+        }
+
+        // Exhaustive single-bit flip check across all 256 bits of a 32-byte digest
+        let base = convenience::hash(&msg);
+        assert_eq!(base, base);
+        assert_eq!(base, *base.as_bytes());
+        for byte_idx in 0..32 {
+            for bit in 0..8 {
+                let mut flipped = *base.as_bytes();
+                flipped[byte_idx] ^= 1u8 << bit;
+                assert_ne!(base, crate::Hash::from_bytes(flipped), "byte={byte_idx} bit={bit}");
+                assert_ne!(base, flipped);
             }
         }
     }

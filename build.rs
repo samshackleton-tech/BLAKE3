@@ -168,9 +168,11 @@ fn build_neon_hybrid_assembly() {
     build.compile("blake3_neon_hybrid_assembly");
 }
 
-const ODE_CONTRACT_X86_64: &str = "7jb2pyzuwz6tqd3qmjsra3mk36tl4547sfpy3at5scbk772lbila";
-const ODE_CONTRACT_AARCH64: &str = "ckdrhllybtjzr7vgscyhlgz6sxqaga347kozoepvqk3b54ohbfra";
-const ODE_CONTRACT_CV_FINALIZE: &str = "avm3xn6iebmbbyfw5zhoxrykide7d4fsfr64ghjslzl4bypdoyia";
+const ODE_CONTRACT_X86_64: &str = "mzh6fxqvscdszutepexkpxljcirwbl5sho2djt633xysq7c5rvta";
+const ODE_CONTRACT_AARCH64: &str = "atjviztehovcdbhilsklolv27dydrtly3dw75bpu3nfzujbpij6a";
+const ODE_CONTRACT_CV_FINALIZE: &str = "2fvrynj4gxf4usc5ev6cfcaivy4veo6lchlhbweizp7vnuqsjrga";
+const ODE_CONTRACT_XOF: &str = "2v2aqim2fioddfbyx53eutgpnbk3463zm4i5nzzjxj3tqlmgv32a";
+const ODE_CONTRACT_CT_EQ: &str = "rpxfmeixumkaoep4wemhcysirkt7uciujxzihzc4m6obijc7bvmq";
 
 fn audit_ode_bundle(obj_path: &str, proof_path: &str, expect_contract: &str) {
     println!("cargo::rerun-if-changed={obj_path}");
@@ -310,9 +312,21 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 "c/ode/blake3_ode_cv_finalize_x86_64.proof",
                 ODE_CONTRACT_CV_FINALIZE,
             );
+            audit_ode_bundle(
+                "c/ode/blake3_ode_xof_x86_64.o",
+                "c/ode/blake3_ode_xof_x86_64.proof",
+                ODE_CONTRACT_XOF,
+            );
+            audit_ode_bundle(
+                "c/ode/blake3_ode_ct_eq_x86_64.o",
+                "c/ode/blake3_ode_ct_eq_x86_64.proof",
+                ODE_CONTRACT_CT_EQ,
+            );
             let mut build = new_build();
             build.file("c/blake3_ode_x86_64.S");
             build.file("c/blake3_ode_cv_finalize_x86_64.S");
+            build.file("c/blake3_ode_xof_x86_64.S");
+            build.file("c/blake3_ode_ct_eq_x86_64.S");
             build.compile("blake3_ode_x86_64_assembly");
         }
     }
@@ -332,9 +346,21 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 "c/ode/blake3_ode_cv_finalize_aarch64.proof",
                 ODE_CONTRACT_CV_FINALIZE,
             );
+            audit_ode_bundle(
+                "c/ode/blake3_ode_xof_aarch64.o",
+                "c/ode/blake3_ode_xof_aarch64.proof",
+                ODE_CONTRACT_XOF,
+            );
+            audit_ode_bundle(
+                "c/ode/blake3_ode_ct_eq_aarch64.o",
+                "c/ode/blake3_ode_ct_eq_aarch64.proof",
+                ODE_CONTRACT_CT_EQ,
+            );
             let mut build = new_build();
             build.file("c/blake3_ode_aarch64.S");
             build.file("c/blake3_ode_cv_finalize_aarch64.S");
+            build.file("c/blake3_ode_xof_aarch64.S");
+            build.file("c/blake3_ode_ct_eq_aarch64.S");
             build.compile("blake3_ode_aarch64_assembly");
         }
 

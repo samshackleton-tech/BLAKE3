@@ -1,17 +1,6 @@
-// Lean-4-verified single-threaded BLAKE3 for AArch64 (8/8 functions, 100% Ode source,
-// custom calling + verified tail calls `b` + zero-copy 64 B + direct 4-KiB 4-way NEON).
-// Audited bundle BLAKE3(contract) = ckdrhllybtjzr7vgscyhlgz6sxqaga347kozoepvqk3b54ohbfra
-// Audited bundle BLAKE3(binary)   = q3orellrrn5bxzxt4n5f77vljg3cu4d5hut66zjd4m2l7sjhl5hq
-#ifdef __APPLE__
-#define SYM(x) _##x
-#define LSYM(x) L_ode_##x
-#else
-#define SYM(x) x
-#define LSYM(x) .L_ode_##x
-#endif
+// Lean-4 + verify2 verified BLAKE3 AArch64 (8 fns, contract atjviztehovcdbhilsklolv27dydrtly3dw75bpu3nfzujbpij6a)
 .text
-.p2align 4
-LSYM(blake3_servil_compress_in_place_arm64):
+.p2align 6
   .word 0x4c407800
   .word 0x91004009
   .word 0x4c407921
@@ -128,8 +117,6 @@ LSYM(blake3_servil_compress_in_place_arm64):
   .word 0x91004009
   .word 0x4c007921
   .word 0xd65f03c0
-.p2align 4
-LSYM(b3l_pad_fast_arm64):
   .word 0xf101005f
   .word 0x54000341
   .word 0xd2800803
@@ -175,20 +162,9 @@ LSYM(b3l_pad_fast_arm64):
   .word 0x390000c7
   .word 0x17fffff9
   .word 0xd65f03c0
-.p2align 4
-LSYM(b3l_node_out_fast_arm64):
-  .word 0x3dc00020
-  .word 0x3dc00421
-  .word 0x3d800000
-  .word 0x3d800401
-  .word 0xf9403824
-  .word 0xaa020084
-  .word 0xf9403422
-  .word 0xf9403023
-  .word 0x91008021
-  b LSYM(blake3_servil_compress_in_place_arm64)
-.p2align 4
-LSYM(b3l_chunk_node_fast_arm64):
+  .word 0xd503201f
+  .word 0xd503201f
+  .word 0xd503201f
   .word 0xf101045f
   .word 0x54000142
   .word 0xf9003003
@@ -199,7 +175,7 @@ LSYM(b3l_chunk_node_fast_arm64):
   .word 0xaa090084
   .word 0xf9003804
   .word 0x91008000
-  b LSYM(b3l_pad_fast_arm64)
+  .word 0x17ffffc6
   .word 0xd10103ff
   .word 0xf90003fe
   .word 0xf90007f3
@@ -221,7 +197,7 @@ LSYM(b3l_chunk_node_fast_arm64):
   .word 0xd2800802
   .word 0xaa1603e3
   .word 0xaa1802e4
-  bl LSYM(blake3_servil_compress_in_place_arm64)
+  .word 0x97ffff3c
   .word 0xd2800018
   .word 0x91010294
   .word 0xd10102b5
@@ -229,7 +205,7 @@ LSYM(b3l_chunk_node_fast_arm64):
   .word 0x91008260
   .word 0xaa1403e1
   .word 0xaa1503e2
-  bl LSYM(b3l_pad_fast_arm64)
+  .word 0x97ffffa8
   .word 0xf9003276
   .word 0xf9003675
   .word 0xaa1802e9
@@ -245,8 +221,18 @@ LSYM(b3l_chunk_node_fast_arm64):
   .word 0xf94003fe
   .word 0x910103ff
   .word 0xd65f03c0
-.p2align 4
-LSYM(b3l_wide4_fast_arm64):
+  .word 0x3dc00020
+  .word 0x3dc00421
+  .word 0x3d800000
+  .word 0x3d800401
+  .word 0xf9403824
+  .word 0xaa020084
+  .word 0xf9403422
+  .word 0xf9403023
+  .word 0x91008021
+  .word 0x17ffff1b
+  .word 0xd503201f
+  .word 0xd503201f
   .word 0xd10883ff
   .word 0xf900fbfe
   .word 0xf900fff3
@@ -1668,7 +1654,7 @@ LSYM(b3l_wide4_fast_arm64):
   .word 0xd2800003
   .word 0xd2800089
   .word 0xaa0902e4
-  bl LSYM(blake3_servil_compress_in_place_arm64)
+  .word 0x97fff98b
   .word 0x3dc002a0
   .word 0x3dc006a1
   .word 0x910003f1
@@ -1682,7 +1668,7 @@ LSYM(b3l_wide4_fast_arm64):
   .word 0xd2800003
   .word 0xd2800089
   .word 0xaa0902e4
-  bl LSYM(blake3_servil_compress_in_place_arm64)
+  .word 0x97fff97d
   .word 0x910003f1
   .word 0x3dc06e20
   .word 0x3dc07221
@@ -1700,8 +1686,9 @@ LSYM(b3l_wide4_fast_arm64):
   .word 0xf940fbfe
   .word 0x910883ff
   .word 0xd65f03c0
-.p2align 4
-LSYM(b3l_subtree_fast_arm64):
+  .word 0xd503201f
+  .word 0xd503201f
+  .word 0xd503201f
   .word 0xd10443ff
   .word 0xf90063fe
   .word 0xf90067f3
@@ -1725,7 +1712,7 @@ LSYM(b3l_subtree_fast_arm64):
   .word 0xaa1403e1
   .word 0xaa1603e2
   .word 0xaa1703e3
-  bl LSYM(b3l_wide4_fast_arm64)
+  .word 0x97fffa39
   .word 0x3dc002c0
   .word 0x3dc006c1
   .word 0x3d800260
@@ -1736,7 +1723,7 @@ LSYM(b3l_subtree_fast_arm64):
   .word 0xd2800003
   .word 0xd2800089
   .word 0xaa090344
-  bl LSYM(blake3_servil_compress_in_place_arm64)
+  .word 0x97fff946
   .word 0x14000036
   .word 0xf11006bf
   .word 0x540004a3
@@ -1756,14 +1743,14 @@ LSYM(b3l_subtree_fast_arm64):
   .word 0xaa1903e2
   .word 0xaa1603e3
   .word 0xaa1703e4
-  bl LSYM(b3l_subtree_fast_arm64)
+  .word 0x97ffffca
   .word 0x910203e0
   .word 0x91008000
   .word 0x8b190281
   .word 0xcb1902a2
   .word 0xaa1603e3
   .word 0x8b1802e4
-  bl LSYM(b3l_subtree_fast_arm64)
+  .word 0x97ffffc3
   .word 0x3dc002c0
   .word 0x3dc006c1
   .word 0x3d800260
@@ -1774,7 +1761,7 @@ LSYM(b3l_subtree_fast_arm64):
   .word 0xd2800003
   .word 0xd2800089
   .word 0xaa090344
-  bl LSYM(blake3_servil_compress_in_place_arm64)
+  .word 0x97fff920
   .word 0x14000010
   .word 0x910003e9
   .word 0x3dc002c0
@@ -1786,11 +1773,11 @@ LSYM(b3l_subtree_fast_arm64):
   .word 0xaa1503e2
   .word 0xaa1703e3
   .word 0xaa1a03e4
-  bl LSYM(b3l_chunk_node_fast_arm64)
+  .word 0x97fff9b8
   .word 0xaa1303e0
   .word 0x910003e1
   .word 0xd2800002
-  bl LSYM(b3l_node_out_fast_arm64)
+  .word 0x97fff9ec
   .word 0xf94083fa
   .word 0xf9407ff9
   .word 0xf9407bf8
@@ -1802,8 +1789,6 @@ LSYM(b3l_subtree_fast_arm64):
   .word 0xf94063fe
   .word 0x910443ff
   .word 0xd65f03c0
-.p2align 4
-LSYM(b3l_hashr_long_arm64):
   .word 0xd104c3ff
   .word 0xf9007bfe
   .word 0xf9007ff3
@@ -1831,7 +1816,7 @@ LSYM(b3l_hashr_long_arm64):
   .word 0xaa1403e1
   .word 0x910003e2
   .word 0xd2800003
-  bl LSYM(b3l_wide4_fast_arm64)
+  .word 0x97fff9d1
   .word 0x14000019
   .word 0xd10006a9
   .word 0xd34afd29
@@ -1849,14 +1834,14 @@ LSYM(b3l_hashr_long_arm64):
   .word 0xaa1903e2
   .word 0x910003e3
   .word 0xd2800004
-  bl LSYM(b3l_subtree_fast_arm64)
+  .word 0x97ffff6f
   .word 0x9102c3e0
   .word 0x91008000
   .word 0x8b190281
   .word 0xcb1902a2
   .word 0x910003e3
   .word 0xaa1803e4
-  bl LSYM(b3l_subtree_fast_arm64)
+  .word 0x97ffff68
   .word 0x3dc002c0
   .word 0x3dc006c1
   .word 0x3d800260
@@ -1869,7 +1854,7 @@ LSYM(b3l_hashr_long_arm64):
   .word 0xaa0902e4
   .word 0xd2800109
   .word 0xaa090084
-  bl LSYM(blake3_servil_compress_in_place_arm64)
+  .word 0x97fff8c3
   .word 0xf94097f9
   .word 0xf94093f8
   .word 0xf9408ff7
@@ -1880,7 +1865,6 @@ LSYM(b3l_hashr_long_arm64):
   .word 0xf9407bfe
   .word 0x9104c3ff
   .word 0xd65f03c0
-.p2align 4
 #ifdef __APPLE__
 .globl _blake3_servil_ode_hashr_arm64
 _blake3_servil_ode_hashr_arm64:
@@ -1888,7 +1872,6 @@ _blake3_servil_ode_hashr_arm64:
 .globl blake3_servil_ode_hashr_arm64
 blake3_servil_ode_hashr_arm64:
 #endif
-LSYM(b3l_hashr_arm64):
   .word 0xf101005f
   .word 0x540001a1
   .word 0x3dc00060
@@ -1902,7 +1885,7 @@ LSYM(b3l_hashr_arm64):
   .word 0xaa090084
   .word 0xd2800109
   .word 0xaa090084
-  b LSYM(blake3_servil_compress_in_place_arm64)
+  .word 0x17fff8ab
   .word 0xf110045f
   .word 0x54000262
   .word 0xd10243ff
@@ -1915,12 +1898,12 @@ LSYM(b3l_hashr_arm64):
   .word 0x3d800521
   .word 0x910003e0
   .word 0xd2800003
-  bl LSYM(b3l_chunk_node_fast_arm64)
+  .word 0x97fff942
   .word 0xf94043e0
   .word 0x910003e1
   .word 0xd2800102
-  bl LSYM(b3l_node_out_fast_arm64)
+  .word 0x97fff976
   .word 0xf94047fe
   .word 0x910243ff
   .word 0xd65f03c0
-  b LSYM(b3l_hashr_long_arm64)
+  .word 0x17ffff92
