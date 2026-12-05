@@ -90,13 +90,8 @@ pub(crate) fn hash(input: &[u8], key: &CVWords, flags: u8, platform: Platform) -
 
     #[cfg(target_arch = "x86_64")]
     {
-        #[cfg(blake3_avx512_ffi)]
-        let plat: u64 = if matches!(platform, Platform::AVX512) { 5 } else { 3 };
-        #[cfg(not(blake3_avx512_ffi))]
-        let plat: u64 = {
-            let _ = platform;
-            3
-        };
+        let _ = platform;
+        let plat: u64 = if crate::platform::avx512_detected() { 5 } else { 3 };
         // Sound: `out` is a fresh stack 32-byte array disjoint from `input` and
         // `key`; `input` is valid for `input.len()` bytes; `key` is a 32-byte
         // `[u32; 8]`; `plat == 5` only when AVX-512 has been detected.
@@ -245,6 +240,41 @@ pub(crate) fn compress_blocks(
         let arr: &[u8; crate::BLOCK_LEN] = block.try_into().unwrap();
         compress_in_place(cv, arr, crate::BLOCK_LEN as u8, counter, block_flags);
         block_flags = flags;
+    }
+}
+
+/// Hash a slice of fixed-size `N`-byte inputs (`N` a positive multiple of
+/// `BLOCK_LEN`) into `out` using only the verified `compress_in_place` kernel.
+pub(crate) fn hash_many<const N: usize>(
+    inputs: &[&[u8; N]],
+    key: &CVWords,
+    mut counter: u64,
+    increment_counter: crate::IncrementCounter,
+    flags: u8,
+    flags_start: u8,
+    flags_end: u8,
+    out: &mut [u8],
+) {
+    let n_blocks = N / crate::BLOCK_LEN;
+    for (input, out_cv) in inputs.iter().zip(out.chunks_exact_mut(OUT_LEN)) {
+        let mut cv = *key;
+        for (bi, block) in input.chunks_exact(crate::BLOCK_LEN).enumerate() {
+            let mut bf = flags;
+            if bi == 0 {
+                bf |= flags_start;
+            }
+            if bi + 1 == n_blocks {
+                bf |= flags_end;
+            }
+            let arr: &[u8; crate::BLOCK_LEN] = block.try_into().unwrap();
+            compress_in_place(&mut cv, arr, crate::BLOCK_LEN as u8, counter, bf);
+        }
+        for (dst, &w) in out_cv.chunks_exact_mut(4).zip(cv.iter()) {
+            dst.copy_from_slice(&w.to_le_bytes());
+        }
+        if increment_counter.yes() {
+            counter = counter.wrapping_add(1);
+        }
     }
 }
 

@@ -664,32 +664,42 @@ fn by_blocks_at_once(items: &[&[u8]], key: &CVWords, flags: u8, out: &mut [[u8; 
         }
         if k > 0 {
             for group in same_blocks.chunks(GROUP) {
-                let inputs: crate::stack_vec::StackVec<*const u8, GROUP> = group.iter().map(|&i| items[i].as_ptr()).collect();
-                let mut lanes = [0u8; GROUP * OUT_LEN];
                 crate::counted(crate::Counted::ByBlocksCall);
-                // Sound: each item holds more than k whole blocks; the
-                // caller selected this platform's block-group path.
-                #[cfg(target_arch = "x86_64")]
-                unsafe {
-                    crate::pair::hash_many_blocks(platform, &inputs, k, key, 0, false, flags, CHUNK_START, 0, &mut lanes[..group.len() * OUT_LEN])
-                };
-                #[cfg(blake3_neon)]
-                unsafe {
-                    crate::neon_hybrid::hash_messages_raw(
-                        inputs.as_ptr(),
-                        group.len(),
-                        k,
-                        key,
-                        0,
-                        flags,
-                        CHUNK_START,
-                        0,
-                        crate::BLOCK_LEN,
-                        &mut lanes[..group.len() * OUT_LEN],
-                    )
-                };
-                for (n, &i) in group.iter().enumerate() {
-                    cvs[i] = crate::platform::words_from_le_bytes_32(lanes[n * OUT_LEN..][..OUT_LEN].try_into().unwrap());
+                #[cfg(feature = "ode-verified")]
+                {
+                    let _ = platform;
+                    for &i in group {
+                        crate::ffi_ode::compress_blocks(&mut cvs[i], items[i], k, 0, flags, CHUNK_START);
+                    }
+                }
+                #[cfg(not(feature = "ode-verified"))]
+                {
+                    let inputs: crate::stack_vec::StackVec<*const u8, GROUP> = group.iter().map(|&i| items[i].as_ptr()).collect();
+                    let mut lanes = [0u8; GROUP * OUT_LEN];
+                    // Sound: each item holds more than k whole blocks; the
+                    // caller selected this platform's block-group path.
+                    #[cfg(target_arch = "x86_64")]
+                    unsafe {
+                        crate::pair::hash_many_blocks(platform, &inputs, k, key, 0, false, flags, CHUNK_START, 0, &mut lanes[..group.len() * OUT_LEN])
+                    };
+                    #[cfg(blake3_neon)]
+                    unsafe {
+                        crate::neon_hybrid::hash_messages_raw(
+                            inputs.as_ptr(),
+                            group.len(),
+                            k,
+                            key,
+                            0,
+                            flags,
+                            CHUNK_START,
+                            0,
+                            crate::BLOCK_LEN,
+                            &mut lanes[..group.len() * OUT_LEN],
+                        )
+                    };
+                    for (n, &i) in group.iter().enumerate() {
+                        cvs[i] = crate::platform::words_from_le_bytes_32(lanes[n * OUT_LEN..][..OUT_LEN].try_into().unwrap());
+                    }
                 }
             }
         }
@@ -1128,9 +1138,14 @@ mod test {
     // Expected routes are independent of the implementation's predicate:
     // all supported ARM platforms, AVX2 and AVX-512, but not SSE4.1.
     fn block_groups_expected(platform: Platform) -> bool {
+        #[cfg(all(feature = "ode-verified", target_arch = "x86_64"))]
+        {
+            let _ = platform;
+            return false;
+        }
         #[cfg(blake3_sse41_ffi)]
         return !matches!(platform, Platform::SSE41);
-        #[cfg(not(blake3_sse41_ffi))]
+        #[cfg(all(not(blake3_sse41_ffi), not(all(feature = "ode-verified", target_arch = "x86_64"))))]
         {
             let _ = platform;
             true

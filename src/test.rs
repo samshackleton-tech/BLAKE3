@@ -141,6 +141,8 @@ pub(crate) fn every_platform() -> Vec<crate::platform::Platform> {
     all.extend(Platform::neon());
     #[cfg(blake3_sme2)]
     all.extend(Platform::sme2());
+    #[cfg(feature = "ode-verified")]
+    all.push(Platform::Ode);
     all
 }
 
@@ -1254,6 +1256,8 @@ pub(crate) mod guard_pages {
         platforms.extend(platform::Platform::neon());
         #[cfg(blake3_sme2)]
         platforms.extend(platform::Platform::sme2());
+        #[cfg(feature = "ode-verified")]
+        platforms.push(platform::Platform::Ode);
         // The kernels this CPU has are the ones checked: none left out.
         #[cfg(blake3_sme2)]
         assert_eq!(

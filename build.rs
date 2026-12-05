@@ -479,11 +479,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         println!("cargo::rustc-check-cfg=cfg({cfg_name}, values(none()))");
     }
 
+    let ode_verified = env::var_os("CARGO_FEATURE_ODE_VERIFIED").is_some();
+
     if is_x86_64() {
-        assert_assembles_x86();
-        build_sse41_avx2_assembly();
-        build_avx512_assembly();
-        if env::var_os("CARGO_FEATURE_ODE_VERIFIED").is_some() {
+        if ode_verified {
             let mut build = new_build();
             for (obj, prf, contract, sym) in [
                 ("c/ode/blake3_ode_x86_64.o", "c/ode/blake3_ode_x86_64.proof", ODE_CONTRACT_X86_64, "blake3_servil_ode_hashr"),
@@ -494,14 +493,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 build.file(build_verified_ode_asm(obj, prf, contract, sym, true));
             }
             build.compile("blake3_ode_x86_64_assembly");
+        } else {
+            assert_assembles_x86();
+            build_sse41_avx2_assembly();
+            build_avx512_assembly();
         }
     }
 
     if is_aarch64() {
-        println!("cargo::rustc-cfg=blake3_neon");
-        assert_assembles_sha3();
-        build_neon_hybrid_assembly();
-        if env::var_os("CARGO_FEATURE_ODE_VERIFIED").is_some() {
+        if ode_verified {
             let mut build = new_build();
             for (obj, prf, contract, sym) in [
                 ("c/ode/blake3_ode_aarch64.o", "c/ode/blake3_ode_aarch64.proof", ODE_CONTRACT_AARCH64, "blake3_servil_ode_hashr_arm64"),
@@ -512,20 +512,24 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 build.file(build_verified_ode_asm(obj, prf, contract, sym, false));
             }
             build.compile("blake3_ode_aarch64_assembly");
-        }
+        } else {
+            println!("cargo::rustc-cfg=blake3_neon");
+            assert_assembles_sha3();
+            build_neon_hybrid_assembly();
 
-        // SME2 sits on top of NEON: the SME2 wrapper falls back to NEON for
-        // inputs that don't fill a group of sixteen. It is built on every
-        // AArch64 target with NEON enabled and runtime detection (Apple
-        // platforms and Linux, the same cfg as platform.rs's sme2_reported)
-        // whose C compiler assembles SME2.
-        // Platform::detect() selects the SME2 kernels when the CPU reports
-        // SME2 with 512-bit streaming vectors and the NEON hybrids otherwise.
-        let target_vendor = env::var("CARGO_CFG_TARGET_VENDOR").unwrap_or_default();
-        let target_os = env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();
-        if target_vendor == "apple" || target_os == "linux" {
-            if c_compiler_supports_sme2() {
-                build_sme2_assembly();
+            // SME2 sits on top of NEON: the SME2 wrapper falls back to NEON for
+            // inputs that don't fill a group of sixteen. It is built on every
+            // AArch64 target with NEON enabled and runtime detection (Apple
+            // platforms and Linux, the same cfg as platform.rs's sme2_reported)
+            // whose C compiler assembles SME2.
+            // Platform::detect() selects the SME2 kernels when the CPU reports
+            // SME2 with 512-bit streaming vectors and the NEON hybrids otherwise.
+            let target_vendor = env::var("CARGO_CFG_TARGET_VENDOR").unwrap_or_default();
+            let target_os = env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();
+            if target_vendor == "apple" || target_os == "linux" {
+                if c_compiler_supports_sme2() {
+                    build_sme2_assembly();
+                }
             }
         }
     }

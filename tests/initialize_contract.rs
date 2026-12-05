@@ -19,13 +19,17 @@ fn every_platform_constructor_before_initialize_panics() {
         let err = std::panic::catch_unwind(f);
         assert!(err.is_err(), "{name} must panic before initialize()");
     };
-    #[cfg(target_arch = "x86_64")]
+    #[cfg(feature = "ode-verified")]
+    {
+        assert_panics("Platform::ode", Platform::ode);
+    }
+    #[cfg(all(target_arch = "x86_64", not(feature = "ode-verified")))]
     {
         assert_panics("Platform::sse41", Platform::sse41);
         assert_panics("Platform::avx2", Platform::avx2);
         assert_panics("Platform::avx512", Platform::avx512);
     }
-    #[cfg(target_arch = "aarch64")]
+    #[cfg(all(target_arch = "aarch64", not(feature = "ode-verified")))]
     {
         assert_panics("Platform::neon", Platform::neon);
     }

@@ -188,13 +188,15 @@ impl Kernels for PlatformKernels<'_> {
 
     #[inline(always)]
     fn chunk_root(&self, input: &[u8]) -> Cv {
+        #[cfg(feature = "ode-verified")]
+        return crate::ffi_ode::hash(input, self.key, self.flags, self.platform).0;
         // The scalar kernel, on every AArch64 core (crate::hash_one_chunk_root).
-        #[cfg(blake3_neon)]
+        #[cfg(all(blake3_neon, not(feature = "ode-verified")))]
         return crate::hash_one_chunk_root(input, self.key, self.flags).0;
         // One kernel call that keeps off the stack (src/ffi_chunk_root.rs):
         // a caller's just-written message has none of our loads to hold back.
         // Sound: detect() found the platform's instructions.
-        #[cfg(target_arch = "x86_64")]
+        #[cfg(all(target_arch = "x86_64", blake3_sse41_ffi, not(feature = "ode-verified")))]
         match self.platform {
             crate::platform::Platform::AVX512 => unsafe { crate::chunk_root::chunk_root(true, input, self.key, self.flags) },
             crate::platform::Platform::SSE41 | crate::platform::Platform::AVX2 => unsafe { crate::chunk_root::chunk_root(false, input, self.key, self.flags) },

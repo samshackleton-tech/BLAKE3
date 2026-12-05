@@ -31,9 +31,11 @@ pub const MAX_SIMD_DEGREE: usize = 16;
 /// # #[cfg(feature = "std")] {
 /// use blake3_servil_core::thread_support::Platform;
 /// blake3_servil_core::initialize();
-/// #[cfg(target_arch = "x86_64")]
+/// #[cfg(feature = "ode-verified")]
+/// let _ = matches!(Platform::detect(), Platform::Ode { .. });
+/// #[cfg(all(target_arch = "x86_64", not(feature = "ode-verified")))]
 /// let _ = matches!(Platform::detect(), Platform::AVX2 { .. });
-/// #[cfg(target_arch = "aarch64")]
+/// #[cfg(all(target_arch = "aarch64", not(feature = "ode-verified")))]
 /// let _ = matches!(Platform::detect(), Platform::NEON { .. });
 /// # }
 /// ```
@@ -42,9 +44,11 @@ pub const MAX_SIMD_DEGREE: usize = 16;
 ///
 /// ```compile_fail,E0603
 /// use blake3_servil_core::thread_support::Platform;
-/// #[cfg(target_arch = "x86_64")]
+/// #[cfg(feature = "ode-verified")]
+/// let _ = Platform::Ode;
+/// #[cfg(all(target_arch = "x86_64", not(feature = "ode-verified")))]
 /// let _ = Platform::AVX2;
-/// #[cfg(target_arch = "aarch64")]
+/// #[cfg(all(target_arch = "aarch64", not(feature = "ode-verified")))]
 /// let _ = Platform::NEON;
 /// ```
 pub enum Platform {
@@ -64,6 +68,9 @@ pub enum Platform {
     #[cfg(blake3_sme2)]
     #[non_exhaustive]
     SME2 = 7,
+    #[cfg(feature = "ode-verified")]
+    #[non_exhaustive]
+    Ode = 8,
 }
 
 /// One SME2 call at a time per process (all but always: two calls taking
@@ -276,6 +283,19 @@ impl Platform {
         {
             return Platform::NEON;
         }
+        #[cfg(all(feature = "ode-verified", target_arch = "x86_64"))]
+        {
+            if sse41_detected() {
+                return Platform::Ode;
+            }
+            crate::self_test::unsupported(format_args!(
+                "blake3-servil runs on x86-64 CPUs with SSSE3 and SSE4.1 (Intel since 2008, AMD since 2011); this CPU lacks them: use official BLAKE3 (https://github.com/BLAKE3-team/BLAKE3)"
+            ));
+        }
+        #[cfg(all(feature = "ode-verified", target_arch = "aarch64"))]
+        {
+            return Platform::Ode;
+        }
         unreachable!("build.rs builds for x86-64 and AArch64 alone")
     }
 
@@ -293,6 +313,8 @@ impl Platform {
             Platform::NEON => "NEON",
             #[cfg(blake3_sme2)]
             Platform::SME2 => "SME2",
+            #[cfg(feature = "ode-verified")]
+            Platform::Ode => "Ode",
         }
     }
 
@@ -311,6 +333,8 @@ impl Platform {
             Platform::NEON => 16,
             #[cfg(blake3_sme2)]
             Platform::SME2 => crate::sme2::DEGREE,
+            #[cfg(feature = "ode-verified")]
+            Platform::Ode => 2,
         };
         debug_assert!((2..=MAX_SIMD_DEGREE).contains(&degree), "the walk (src/tree.rs) takes 2 to MAX_SIMD_DEGREE chunks a call");
         degree
@@ -331,6 +355,8 @@ impl Platform {
             Platform::NEON => crate::neon_hybrid::compress_in_place(cv, block, block_len, counter, flags),
             #[cfg(blake3_sme2)]
             Platform::SME2 => crate::neon_hybrid::compress_in_place(cv, block, block_len, counter, flags),
+            #[cfg(feature = "ode-verified")]
+            Platform::Ode => crate::ffi_ode::compress_in_place(cv, block, block_len, counter, flags),
         }
     }
 
@@ -373,6 +399,8 @@ impl Platform {
             Platform::NEON => crate::neon_hybrid::xof_block(cv, block, block_len, counter, flags),
             #[cfg(blake3_sme2)]
             Platform::SME2 => crate::neon_hybrid::xof_block(cv, block, block_len, counter, flags),
+            #[cfg(feature = "ode-verified")]
+            Platform::Ode => crate::ffi_ode::compress_xof(cv, block, block_len, counter, flags),
         }
     }
 
@@ -425,6 +453,8 @@ impl Platform {
             // Sound: startup verified FEAT_SME2; SME2 assembly checks the calling thread's SVL at entry and falls back to NEON if != 512 bits.
             #[cfg(blake3_sme2)]
             Platform::SME2 => unsafe { crate::sme2::hash_many(inputs, key, counter, increment_counter, flags, flags_start, flags_end, out) },
+            #[cfg(feature = "ode-verified")]
+            Platform::Ode => crate::ffi_ode::hash_many(inputs, key, counter, increment_counter, flags, flags_start, flags_end, out),
         }
     }
 
@@ -466,8 +496,8 @@ impl Platform {
                         crate::neon_hybrid::xof_tail(cv, block, block_len, counter.wrapping_add((done / BLOCK_LEN) as u64), flags, &mut out[done..]);
                     }
                 }
-                // SSE4.1 and AVX2, without an xof_many kernel: block by block.
-                #[cfg(target_arch = "x86_64")]
+                // SSE4.1, AVX2, and pure `ode-verified`, without a wide xof_many kernel: block by block.
+                #[cfg(any(target_arch = "x86_64", feature = "ode-verified"))]
                 for out_block in out.chunks_exact_mut(BLOCK_LEN) {
                     // TODO: Use array_chunks_mut here once that's stable.
                     let out_array: &mut [u8; BLOCK_LEN] = out_block.try_into().unwrap();
@@ -526,6 +556,14 @@ impl Platform {
         // Issue Platform::SME2 only when the startup self-test actually tested
         // SME2 (recorded as the process platform) and this thread's SVL is 512 bits.
         if sme2_allowed(Self::detect(), sme2_detected()) { Some(Self::SME2) } else { None }
+    }
+
+    /// The verified Ode platform where this build links only audited Ode
+    /// machine code (`--features ode-verified`).
+    #[cfg(feature = "ode-verified")]
+    pub fn ode() -> Option<Self> {
+        Self::require_initialized();
+        Some(Self::Ode)
     }
 }
 
@@ -700,7 +738,7 @@ pub fn wide_avx512() -> bool {
     x86_features() & x86_bits::WIDE != 0
 }
 
-#[cfg(blake3_avx512_ffi)]
+#[cfg(any(blake3_avx512_ffi, feature = "ode-verified"))]
 #[cfg(target_arch = "x86_64")]
 #[inline(always)]
 pub fn avx512_detected() -> bool {
@@ -958,6 +996,7 @@ mod x86_degree_test {
     /// independent reading, says which the CPU has): a narrower one would
     /// hash correctly, more slowly.
     #[test]
+    #[cfg(not(feature = "ode-verified"))]
     fn test_detected_degree_is_the_widest_kernel() {
         let has_sse41 = std::is_x86_feature_detected!("ssse3") && std::is_x86_feature_detected!("sse4.1");
         let has_avx2 = has_sse41 && std::is_x86_feature_detected!("avx2");
@@ -1125,12 +1164,13 @@ mod x86_features_test {
         let has_avx512 = has_avx2 && std::is_x86_feature_detected!("avx512f") && std::is_x86_feature_detected!("avx512vl");
         assert_eq!(super::sse41_detected(), has_sse41, "sse41_detected");
         assert_eq!(super::avx2_detected(), has_avx2, "avx2_detected");
-        #[cfg(blake3_avx512_ffi)]
+        #[cfg(any(blake3_avx512_ffi, feature = "ode-verified"))]
         assert_eq!(super::avx512_detected(), has_avx512, "avx512_detected");
     }
     /// Each CPU runs the widest kernel whose full prerequisite chain it has;
     /// a CPU without SSSE3 + SSE4.1 gets none, and the process stops.
     #[test]
+    #[cfg(all(blake3_sse41_ffi, blake3_avx2_ffi, blake3_avx512_ffi))]
     fn test_a_cpu_runs_its_widest_kernel_and_one_without_sse41_none() {
         use super::{Platform, x86_platform};
         for (avx512, avx2, sse41, want) in [
