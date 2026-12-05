@@ -255,6 +255,19 @@ pub(crate) fn hash_many<const N: usize>(
     flags_end: u8,
     out: &mut [u8],
 ) {
+    assert!(
+        N > 0 && N % crate::BLOCK_LEN == 0,
+        "hash_many requires N > 0 and N % BLOCK_LEN == 0, got {N}"
+    );
+    let need_out = inputs
+        .len()
+        .checked_mul(OUT_LEN)
+        .expect("hash_many output length overflow");
+    assert!(
+        out.len() >= need_out,
+        "hash_many output buffer too small: {} < {need_out}",
+        out.len()
+    );
     let n_blocks = N / crate::BLOCK_LEN;
     for (input, out_cv) in inputs.iter().zip(out.chunks_exact_mut(OUT_LEN)) {
         let mut cv = *key;

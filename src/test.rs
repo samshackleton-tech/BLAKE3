@@ -443,8 +443,7 @@ fn test_xof_many_every_cpu_platform() {
 /// `out`'s whole groups of four blocks and returns the bytes filled. Every
 /// machine runs it (x86-64 on its own kernels), so the constant is
 /// generated and checked on any of them.
-#[cfg(feature = "std")]
-#[cfg(not(feature = "ode-verified"))]
+#[cfg(all(feature = "std", any(target_arch = "x86_64", not(feature = "ode-verified"))))]
 pub(crate) fn xof_groups_sweep(xof: &mut dyn FnMut(&crate::CVWords, &[u8; BLOCK_LEN], u8, u64, u8, &mut [u8]) -> usize) {
     let cv: crate::CVWords = core::array::from_fn(|i| 0x9E37_79B9u32.wrapping_mul(i as u32 + 3));
     let mut block = [0u8; BLOCK_LEN];
