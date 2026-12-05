@@ -363,6 +363,7 @@ impl Platform {
     /// Compress `count` whole blocks of one chunk into `cv`: the first block
     /// with `flags | flags_start`, the rest with `flags`, all with `counter`.
     /// `blocks` holds at least `count * BLOCK_LEN` bytes; `count` is 1..=16.
+    #[cfg_attr(feature = "ode-verified", allow(dead_code))]
     pub(crate) fn compress_blocks(&self, cv: &mut CVWords, blocks: &[u8], count: usize, counter: u64, flags: u8, flags_start: u8) {
         assert!((1..=16).contains(&count));
         assert!(blocks.len() >= count * BLOCK_LEN);
@@ -385,6 +386,7 @@ impl Platform {
         }
     }
 
+    #[cfg_attr(feature = "ode-verified", allow(dead_code))]
     pub(crate) fn compress_xof(&self, cv: &CVWords, block: &[u8; BLOCK_LEN], block_len: u8, counter: u64, flags: u8) -> [u8; 64] {
         match self {
             // Sound: `Platform::SSE41`/`AVX2` is constructed only after CPUID or compile-time target-feature verification.
@@ -459,6 +461,7 @@ impl Platform {
     }
 
     #[allow(unused_mut)]
+    #[cfg_attr(feature = "ode-verified", allow(dead_code))]
     pub(crate) fn xof_many(&self, cv: &CVWords, block: &[u8; BLOCK_LEN], block_len: u8, mut counter: u64, flags: u8, out: &mut [u8]) {
         assert_eq!(0, out.len() % BLOCK_LEN, "whole blocks only");
         if out.is_empty() {
@@ -560,7 +563,7 @@ impl Platform {
 
     /// The verified Ode platform where this build links only audited Ode
     /// machine code (`--features ode-verified`).
-    #[cfg(feature = "ode-verified")]
+    #[cfg(all(feature = "ode-verified", feature = "std"))]
     pub fn ode() -> Option<Self> {
         Self::require_initialized();
         Some(Self::Ode)
@@ -987,7 +990,7 @@ mod detected_test {
     }
 }
 
-#[cfg(all(test, target_arch = "x86_64"))]
+#[cfg(all(test, target_arch = "x86_64", not(feature = "ode-verified")))]
 mod x86_degree_test {
     use super::*;
 

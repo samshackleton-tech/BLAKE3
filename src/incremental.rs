@@ -1316,7 +1316,7 @@ mod test {
     }
 
     /// The assembly entry points `f` runs on this thread.
-    #[cfg(feature = "std")]
+    #[cfg(all(feature = "std", not(feature = "ode-verified")))]
     fn entries_run(f: &mut dyn FnMut()) -> std::collections::BTreeSet<usize> {
         crate::RAN_ENTRIES.with(|r| r.borrow_mut().clear());
         f();
