@@ -168,8 +168,8 @@ fn build_neon_hybrid_assembly() {
     build.compile("blake3_neon_hybrid_assembly");
 }
 
-const ODE_CONTRACT_X86_64: &str = "mzh6fxqvscdszutepexkpxljcirwbl5sho2djt633xysq7c5rvta";
-const ODE_CONTRACT_AARCH64: &str = "atjviztehovcdbhilsklolv27dydrtly3dw75bpu3nfzujbpij6a";
+const ODE_CONTRACT_X86_64: &str = "b4tzpf3xxihg6uq7clcqohn5dquahxqem2amqnk7eztgctqhzwhq";
+const ODE_CONTRACT_AARCH64: &str = "fzjuj7wd3iustrohzpgns3kox3pd5mz2za3qgqnr5mg5wteko6ea";
 const ODE_CONTRACT_CV_FINALIZE: &str = "2fvrynj4gxf4usc5ev6cfcaivy4veo6lchlhbweizp7vnuqsjrga";
 const ODE_CONTRACT_XOF: &str = "2v2aqim2fioddfbyx53eutgpnbk3463zm4i5nzzjxj3tqlmgv32a";
 const ODE_CONTRACT_CT_EQ: &str = "rpxfmeixumkaoep4wemhcysirkt7uciujxzihzc4m6obijc7bvmq";
@@ -247,6 +247,188 @@ fn audit_ode_bundle(obj_path: &str, proof_path: &str, expect_contract: &str) {
     }
 }
 
+fn rd_u16(b: &[u8], off: usize) -> u16 {
+    u16::from_le_bytes(b[off..off + 2].try_into().unwrap())
+}
+fn rd_u32(b: &[u8], off: usize) -> u32 {
+    u32::from_le_bytes(b[off..off + 4].try_into().unwrap())
+}
+fn rd_u64(b: &[u8], off: usize) -> u64 {
+    u64::from_le_bytes(b[off..off + 8].try_into().unwrap())
+}
+fn rd_i64(b: &[u8], off: usize) -> i64 {
+    i64::from_le_bytes(b[off..off + 8].try_into().unwrap())
+}
+fn cstr_at(tbl: &[u8], off: usize) -> &str {
+    let end = tbl[off..].iter().position(|&c| c == 0).unwrap_or(tbl.len() - off);
+    std::str::from_utf8(&tbl[off..off + end]).expect("valid utf-8 elf string")
+}
+
+/// Audit `obj_path` + `proof_path` against `expect_contract`, then parse the
+/// audited ELF64 object directly and emit a portable `.S` file in `OUT_DIR`
+/// whose `.text` and `.rodata` bytes come straight from `obj_path` (with zero
+/// separate hand-maintained `.S` byte dumps that could drift).
+fn build_verified_ode_asm(
+    obj_path: &str,
+    proof_path: &str,
+    expect_contract: &str,
+    c_symbol: &str,
+    is_x86: bool,
+) -> PathBuf {
+    audit_ode_bundle(obj_path, proof_path, expect_contract);
+    let data = std::fs::read(obj_path)
+        .unwrap_or_else(|e| panic!("ode-verified: failed to read {obj_path}: {e}"));
+    assert!(data.len() >= 64 && &data[0..4] == b"\x7fELF", "{obj_path}: not ELF");
+    assert_eq!(data[4], 2, "{obj_path}: not ELF64");
+    assert_eq!(data[5], 1, "{obj_path}: not little-endian");
+    assert_eq!(rd_u16(&data, 16), 1, "{obj_path}: not ET_REL");
+    let want_mach: u16 = if is_x86 { 62 } else { 183 };
+    assert_eq!(rd_u16(&data, 18), want_mach, "{obj_path}: unexpected e_machine");
+
+    let shoff = rd_u64(&data, 40) as usize;
+    let shentsize = rd_u16(&data, 58) as usize;
+    let shnum = rd_u16(&data, 60) as usize;
+    let shstrndx = rd_u16(&data, 62) as usize;
+    assert_eq!(shentsize, 64, "{obj_path}: unexpected shentsize");
+    assert!(shoff + shnum * 64 <= data.len() && shstrndx < shnum);
+
+    let sec_slice = |idx: usize| -> &[u8] {
+        let h = shoff + idx * 64;
+        let off = rd_u64(&data, h + 24) as usize;
+        let sz = rd_u64(&data, h + 32) as usize;
+        &data[off..off + sz]
+    };
+    let shstr = sec_slice(shstrndx);
+
+    let mut text_idx = None;
+    let mut rodata_idx = None;
+    let mut rela_idx = None;
+    let mut symtab_idx = None;
+    let mut strtab_idx = None;
+    for i in 0..shnum {
+        let h = shoff + i * 64;
+        let name = cstr_at(shstr, rd_u32(&data, h) as usize);
+        let flags = rd_u64(&data, h + 8);
+        match name {
+            "" => {}
+            ".text" => text_idx = Some(i),
+            ".rodata" => rodata_idx = Some(i),
+            ".rela.text" => rela_idx = Some(i),
+            ".symtab" => symtab_idx = Some(i),
+            ".strtab" => strtab_idx = Some(i),
+            ".shstrtab" | ".ode.ocl" | ".note.GNU-stack" => {
+                assert_eq!(flags & 0x5, 0, "{obj_path}: unexpected W/X flag on {name}");
+            }
+            other => panic!("{obj_path}: unexpected ELF section {other}"),
+        }
+    }
+    let text_idx = text_idx.expect("missing .text");
+    let symtab_idx = symtab_idx.expect("missing .symtab");
+    let strtab_idx = strtab_idx.expect("missing .strtab");
+
+    let mut text = sec_slice(text_idx).to_vec();
+    let rodata = rodata_idx.map(sec_slice).unwrap_or(&[]);
+    let symtab = sec_slice(symtab_idx);
+    let strtab = sec_slice(strtab_idx);
+    assert_eq!(symtab.len() % 24, 0);
+    let n_syms = symtab.len() / 24;
+
+    let expected_sym = format!("ode_{expect_contract}");
+    let mut export_off = None;
+    for si in 0..n_syms {
+        let o = si * 24;
+        let name = cstr_at(strtab, rd_u32(symtab, o) as usize);
+        let bind = symtab[o + 4] >> 4;
+        let shndx = rd_u16(symtab, o + 6) as usize;
+        let val = rd_u64(symtab, o + 8) as usize;
+        if shndx == 0 && si != 0 {
+            panic!("{obj_path}: undefined external symbol {name}");
+        }
+        if bind == 1 && shndx != 0 {
+            assert_eq!(name, expected_sym, "{obj_path}: unexpected global symbol {name}");
+            assert_eq!(shndx, text_idx, "{obj_path}: exported symbol not in .text");
+            assert!(val < text.len(), "{obj_path}: exported symbol out of .text bounds");
+            export_off = Some(val);
+        }
+    }
+    let export_off = export_off.unwrap_or_else(|| panic!("{obj_path}: missing {expected_sym}"));
+
+    let ro_base = (text.len() + 63) & !63;
+    if let Some(ri) = rela_idx {
+        let rela = sec_slice(ri);
+        assert_eq!(rela.len() % 24, 0);
+        for off in (0..rela.len()).step_by(24) {
+            let r_off = rd_u64(rela, off) as usize;
+            let r_info = rd_u64(rela, off + 8);
+            let r_add = rd_i64(rela, off + 16);
+            let si = (r_info >> 32) as usize;
+            let r_type = (r_info & 0xFFFF_FFFF) as u32;
+            let so = si * 24;
+            let shndx = rd_u16(symtab, so + 6) as usize;
+            let sym_val = rd_u64(symtab, so + 8) as i64;
+            if is_x86 {
+                let target_off: i64 = match (r_type, shndx) {
+                    (4, s) if s == text_idx => sym_val,
+                    (2, s) if Some(s) == rodata_idx => ro_base as i64 + sym_val,
+                    _ => panic!("{obj_path}: unsupported x86 reloc type={r_type} shndx={shndx}"),
+                };
+                let rel = target_off + r_add - (r_off as i64);
+                let rel32 = i32::try_from(rel).expect("x86 rel32 overflow");
+                text[r_off..r_off + 4].copy_from_slice(&rel32.to_le_bytes());
+            } else {
+                assert!(
+                    (r_type == 282 || r_type == 283) && shndx == text_idx,
+                    "{obj_path}: unsupported arm64 reloc type={r_type} shndx={shndx}"
+                );
+                let disp = sym_val + r_add - (r_off as i64);
+                assert_eq!(disp & 3, 0, "{obj_path}: unaligned arm64 branch reloc");
+                let imm26 = disp >> 2;
+                assert!((-(1 << 25)..(1 << 25)).contains(&imm26), "arm64 branch26 overflow");
+                let w = rd_u32(&text, r_off);
+                let patched = (w & 0xFC00_0000) | ((imm26 as u32) & 0x03FF_FFFF);
+                text[r_off..r_off + 4].copy_from_slice(&patched.to_le_bytes());
+            }
+        }
+    }
+
+    let is_apple = env::var("CARGO_CFG_TARGET_VENDOR").as_deref() == Ok("apple");
+    let asm_sym = if is_apple { format!("_{c_symbol}") } else { c_symbol.to_string() };
+    let mut asm = String::with_capacity(text.len() * 6 + rodata.len() * 6 + 256);
+    asm.push_str(&format!("// Generated directly from audited {obj_path} (contract {expect_contract})\n"));
+    asm.push_str(".text\n.p2align 6\n");
+    let emit_bytes = |out: &mut String, bytes: &[u8]| {
+        for chunk in bytes.chunks(16) {
+            out.push_str("  .byte ");
+            for (i, b) in chunk.iter().enumerate() {
+                if i > 0 {
+                    out.push_str(", ");
+                }
+                use std::fmt::Write;
+                let _ = write!(out, "0x{b:02x}");
+            }
+            out.push('\n');
+        }
+    };
+    emit_bytes(&mut asm, &text[..export_off]);
+    asm.push_str(&format!(".globl {asm_sym}\n{asm_sym}:\n"));
+    emit_bytes(&mut asm, &text[export_off..]);
+    if !rodata.is_empty() {
+        let pad = ro_base - text.len();
+        if pad > 0 {
+            emit_bytes(&mut asm, &vec![0u8; pad]);
+        }
+        emit_bytes(&mut asm, rodata);
+    }
+    if !is_apple {
+        asm.push_str(".section .note.GNU-stack,\"\",@progbits\n");
+    }
+
+    let out_path = PathBuf::from(env::var("OUT_DIR").unwrap()).join(format!("{c_symbol}.S"));
+    std::fs::write(&out_path, asm)
+        .unwrap_or_else(|e| panic!("ode-verified: failed to write {out_path:?}: {e}"));
+    out_path
+}
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     // The supported targets, and every other one stopped here, before
     // anything is built: a build elsewhere would run code no machine of
@@ -302,31 +484,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         build_sse41_avx2_assembly();
         build_avx512_assembly();
         if env::var_os("CARGO_FEATURE_ODE_VERIFIED").is_some() {
-            audit_ode_bundle(
-                "c/ode/blake3_ode_x86_64.o",
-                "c/ode/blake3_ode_x86_64.proof",
-                ODE_CONTRACT_X86_64,
-            );
-            audit_ode_bundle(
-                "c/ode/blake3_ode_cv_finalize_x86_64.o",
-                "c/ode/blake3_ode_cv_finalize_x86_64.proof",
-                ODE_CONTRACT_CV_FINALIZE,
-            );
-            audit_ode_bundle(
-                "c/ode/blake3_ode_xof_x86_64.o",
-                "c/ode/blake3_ode_xof_x86_64.proof",
-                ODE_CONTRACT_XOF,
-            );
-            audit_ode_bundle(
-                "c/ode/blake3_ode_ct_eq_x86_64.o",
-                "c/ode/blake3_ode_ct_eq_x86_64.proof",
-                ODE_CONTRACT_CT_EQ,
-            );
             let mut build = new_build();
-            build.file("c/blake3_ode_x86_64.S");
-            build.file("c/blake3_ode_cv_finalize_x86_64.S");
-            build.file("c/blake3_ode_xof_x86_64.S");
-            build.file("c/blake3_ode_ct_eq_x86_64.S");
+            for (obj, prf, contract, sym) in [
+                ("c/ode/blake3_ode_x86_64.o", "c/ode/blake3_ode_x86_64.proof", ODE_CONTRACT_X86_64, "blake3_servil_ode_hashr"),
+                ("c/ode/blake3_ode_cv_finalize_x86_64.o", "c/ode/blake3_ode_cv_finalize_x86_64.proof", ODE_CONTRACT_CV_FINALIZE, "blake3_servil_ode_cv_finalize_x86_64"),
+                ("c/ode/blake3_ode_xof_x86_64.o", "c/ode/blake3_ode_xof_x86_64.proof", ODE_CONTRACT_XOF, "blake3_servil_ode_compress_xof_x86_64"),
+                ("c/ode/blake3_ode_ct_eq_x86_64.o", "c/ode/blake3_ode_ct_eq_x86_64.proof", ODE_CONTRACT_CT_EQ, "blake3_servil_ode_ct_bytes_eq_x86_64"),
+            ] {
+                build.file(build_verified_ode_asm(obj, prf, contract, sym, true));
+            }
             build.compile("blake3_ode_x86_64_assembly");
         }
     }
@@ -336,31 +502,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         assert_assembles_sha3();
         build_neon_hybrid_assembly();
         if env::var_os("CARGO_FEATURE_ODE_VERIFIED").is_some() {
-            audit_ode_bundle(
-                "c/ode/blake3_ode_aarch64.o",
-                "c/ode/blake3_ode_aarch64.proof",
-                ODE_CONTRACT_AARCH64,
-            );
-            audit_ode_bundle(
-                "c/ode/blake3_ode_cv_finalize_aarch64.o",
-                "c/ode/blake3_ode_cv_finalize_aarch64.proof",
-                ODE_CONTRACT_CV_FINALIZE,
-            );
-            audit_ode_bundle(
-                "c/ode/blake3_ode_xof_aarch64.o",
-                "c/ode/blake3_ode_xof_aarch64.proof",
-                ODE_CONTRACT_XOF,
-            );
-            audit_ode_bundle(
-                "c/ode/blake3_ode_ct_eq_aarch64.o",
-                "c/ode/blake3_ode_ct_eq_aarch64.proof",
-                ODE_CONTRACT_CT_EQ,
-            );
             let mut build = new_build();
-            build.file("c/blake3_ode_aarch64.S");
-            build.file("c/blake3_ode_cv_finalize_aarch64.S");
-            build.file("c/blake3_ode_xof_aarch64.S");
-            build.file("c/blake3_ode_ct_eq_aarch64.S");
+            for (obj, prf, contract, sym) in [
+                ("c/ode/blake3_ode_aarch64.o", "c/ode/blake3_ode_aarch64.proof", ODE_CONTRACT_AARCH64, "blake3_servil_ode_hashr_arm64"),
+                ("c/ode/blake3_ode_cv_finalize_aarch64.o", "c/ode/blake3_ode_cv_finalize_aarch64.proof", ODE_CONTRACT_CV_FINALIZE, "blake3_servil_ode_cv_finalize_aarch64"),
+                ("c/ode/blake3_ode_xof_aarch64.o", "c/ode/blake3_ode_xof_aarch64.proof", ODE_CONTRACT_XOF, "blake3_servil_ode_compress_xof_aarch64"),
+                ("c/ode/blake3_ode_ct_eq_aarch64.o", "c/ode/blake3_ode_ct_eq_aarch64.proof", ODE_CONTRACT_CT_EQ, "blake3_servil_ode_ct_bytes_eq_aarch64"),
+            ] {
+                build.file(build_verified_ode_asm(obj, prf, contract, sym, false));
+            }
             build.compile("blake3_ode_aarch64_assembly");
         }
 

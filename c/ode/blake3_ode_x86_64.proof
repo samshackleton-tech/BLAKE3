@@ -1,5 +1,5 @@
 === ode-helpers ===
-order: h0 h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 h14 h15 h16 h17 ode_mzh6fxqvscdszutepexkpxljcirwbl5sho2djt633xysq7c5rvta
+order: h0 h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 h14 h15 h16 h17 ode_b4tzpf3xxihg6uq7clcqohn5dquahxqem2amqnk7eztgctqhzwhq
 layout node120 120 { r0: cv at 0, r1: 64 bytes at 32, r2: number at 96, r3: number at 104 below 65, r4: byte at 112 }
 
 layout keyed 40 { key: cv at 0, r4: byte at 32 }
@@ -158,20 +158,20 @@ contract h13(inputs: 16 inputs, n: number, key: cv, t: counter, packed: bytes fl
     needs avx512
 }
 
-contract h17(out: 32 bytes, input: len bytes, len: number, key: 32 bytes, flags: byte) {
+contract h17(out: cv, input: len bytes, len: number, key: cv, flags: byte) {
     requires disjoint(out, input, key, 1)
     requires len >= 1025
     requires len <= 16384
-    ensures out = bytes_of(f0(words(key), flags, input))
+    ensures out = f0(key, flags, input)
     trace depends on len, flags
     stack 6000
     needs sse41
     needs avx512
 }
 
-contract h14(out: 32 bytes, input: len bytes, len: number, key: 32 bytes, flags: byte, plat: any) {
+contract h14(out: cv, input: len bytes, len: number, key: cv, flags: byte, plat: any) {
     requires disjoint(out, input, key, 1)
-    ensures out = bytes_of(f0(words(key), flags, input))
+    ensures out = f0(key, flags, input)
     trace depends on len, flags, plat
     stack 18672 + 384 * bits(len / 1024)
     needs sse41
@@ -65649,7 +65649,7 @@ r -18446744073709543424 0 0 0 0 0 0 1
 s 2 1 1 1 1
 s 0 1 3 1 1
 q
-for ode_mzh6fxqvscdszutepexkpxljcirwbl5sho2djt633xysq7c5rvta
+for ode_b4tzpf3xxihg6uq7clcqohn5dquahxqem2amqnk7eztgctqhzwhq
 t live
 t live
 t live
