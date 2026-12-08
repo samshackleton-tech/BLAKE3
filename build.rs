@@ -169,7 +169,7 @@ fn build_neon_hybrid_assembly() {
 }
 
 const ODE_CONTRACT_X86_64: &str = "b4tzpf3xxihg6uq7clcqohn5dquahxqem2amqnk7eztgctqhzwhq";
-const ODE_CONTRACT_AARCH64: &str = "fzjuj7wd3iustrohzpgns3kox3pd5mz2za3qgqnr5mg5wteko6ea";
+const ODE_CONTRACT_AARCH64: &str = "ssn43eieksnsrym452t6p5t6cvkpkoyzhcnhljaofwnuattussxa";
 const ODE_CONTRACT_CV_FINALIZE: &str = "2fvrynj4gxf4usc5ev6cfcaivy4veo6lchlhbweizp7vnuqsjrga";
 const ODE_CONTRACT_XOF: &str = "2v2aqim2fioddfbyx53eutgpnbk3463zm4i5nzzjxj3tqlmgv32a";
 const ODE_CONTRACT_CT_EQ: &str = "rpxfmeixumkaoep4wemhcysirkt7uciujxzihzc4m6obijc7bvmq";

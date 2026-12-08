@@ -2,7 +2,7 @@
 //! machine code produced by Ode (`samshackleton-tech/ode`):
 //! - One-shot hashing: `blake3_servil_ode_hashr` (x86-64, 19 functions,
 //!   AVX-512 16/32-way + SSE4.1) and `blake3_servil_ode_hashr_arm64` (AArch64,
-//!   8 functions, NEON + 4-KiB wide4 + tail-jump fast path).
+//!   16 functions, ARMv8.2-A+SHA3 `xar.2d` dup-layout + baseline NEON fallback).
 //! - Incremental `CvStack` finalization: `blake3_servil_ode_cv_finalize_{x86_64,aarch64}`
 //!   (5 functions, contract `2fvrynj4gxf4usc5ev6cfcaivy4veo6lchlhbweizp7vnuqsjrga`).
 //! - XOF root output block: `blake3_servil_ode_compress_xof_{x86_64,aarch64}`
@@ -51,6 +51,7 @@ unsafe extern "C" {
         len: usize,
         key: *const u32,
         flags: u8,
+        plat: u64,
     );
     fn blake3_servil_ode_cv_finalize_aarch64(
         acc: *mut u8,
@@ -81,6 +82,19 @@ struct OdeKeyed {
 
 static EMPTY_INPUT: [u8; 1] = [0];
 
+#[cfg(target_arch = "aarch64")]
+#[inline]
+fn aarch64_sha3_detected() -> bool {
+    #[cfg(feature = "std")]
+    {
+        std::arch::is_aarch64_feature_detected!("sha3")
+    }
+    #[cfg(not(feature = "std"))]
+    {
+        cfg!(target_feature = "sha3")
+    }
+}
+
 /// Hash `input` in one call using the Lean-4-verified Ode machine code for the
 /// current target architecture.
 #[inline]
@@ -103,11 +117,12 @@ pub(crate) fn hash(input: &[u8], key: &CVWords, flags: u8, platform: Platform) -
     #[cfg(target_arch = "aarch64")]
     {
         let _ = platform;
+        let plat: u64 = if aarch64_sha3_detected() { 1 } else { 0 };
         // Sound: `out` is a fresh stack 32-byte array disjoint from `input` and
         // `key`; `input` is valid for `input.len()` bytes; `key` is a 32-byte
-        // `[u32; 8]`.
+        // `[u32; 8]`; `plat == 1` only when FEAT_SHA3 (`xar`) has been detected.
         unsafe {
-            blake3_servil_ode_hashr_arm64(out.as_mut_ptr(), in_ptr, input.len(), key.as_ptr(), flags);
+            blake3_servil_ode_hashr_arm64(out.as_mut_ptr(), in_ptr, input.len(), key.as_ptr(), flags, plat);
         }
     }
 
@@ -341,6 +356,16 @@ mod test {
             let got_dk = convenience::hash_with(Mode::DeriveKey(ctx), slice);
             let want_dk = blake3::derive_key(ctx, slice);
             assert_eq!(got_dk.as_bytes(), &want_dk, "derive_key len={len}");
+
+            #[cfg(target_arch = "aarch64")]
+            {
+                let in_ptr = if slice.is_empty() { super::EMPTY_INPUT.as_ptr() } else { slice.as_ptr() };
+                let mut o_base = [0u8; super::OUT_LEN];
+                unsafe {
+                    super::blake3_servil_ode_hashr_arm64(o_base.as_mut_ptr(), in_ptr, slice.len(), crate::IV.as_ptr(), 0, 0);
+                }
+                assert_eq!(&o_base, want_plain.as_bytes(), "aarch64 plat=0 fallback len={len}");
+            }
         }
     }
 
